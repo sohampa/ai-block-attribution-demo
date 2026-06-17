@@ -1,0 +1,3 @@
+{"block_id": "blk_303c2b35", "file_path": "sample-app/orders_service.py", "function_name": "validate_input", "start_line": 5, "end_line": 7, "source_tool": "github-copilot", "model": "gpt-4o", "captured_at": "2026-06-17T05:02:22.903337+00:00"}
+{"block_id": "blk_7e23ea78", "file_path": "sample-app/orders_service.py", "function_name": "fetch_orders", "start_line": 10, "end_line": 13, "source_tool": "github-copilot", "model": "gpt-4o", "captured_at": "2026-06-17T05:02:22.904055+00:00"}
+{"block_id": "blk_bc8f7010", "file_path": "sample-app/orders_service.py", "function_name": "calculate_tax", "start_line": 16, "end_line": 18, "source_tool": "github-copilot", "model": "gpt-4o", "captured_at": "2026-06-17T05:02:22.910334+00:00"}

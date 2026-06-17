@@ -1,0 +1,107 @@
+# Posts one #ai-block-reviewed comment per AI block when a PR opens or updates.
+#
+# Prerequisites in your real repo:
+#   - .ai-attribution/blocks.jsonl committed or generated from git-ai notes in CI
+#   - Developer machines run git-ai / IDE hook to populate the ledger
+#
+# This workflow is a REFERENCE — adapt paths and posting logic for your org.
+
+name: AI Block Tagger (KPI #16)
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  tag-ai-blocks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install httpx
+
+      - name: Post AI block comments on PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          python << 'PYEOF'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          import httpx
+
+          ledger = Path(".ai-attribution/blocks.jsonl")
+          if not ledger.exists():
+              print("No attribution ledger — skip (install git-ai hooks on dev machines)")
+              sys.exit(0)
+
+          blocks = []
+          for line in ledger.read_text(encoding="utf-8").splitlines():
+              line = line.strip()
+              if line:
+                  blocks.append(json.loads(line))
+
+          if not blocks:
+              print("Ledger empty — nothing to post")
+              sys.exit(0)
+
+          token = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["REPO"]
+          pr_number = os.environ["PR_NUMBER"]
+          owner, name = repo.split("/", 1)
+          api = f"https://api.github.com/repos/{owner}/{name}/issues/{pr_number}/comments"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          # Fetch existing bot comments to avoid duplicates on synchronize
+          with httpx.Client(timeout=30) as client:
+              r = client.get(api, headers=headers, params={"per_page": 100})
+              existing = r.json() if r.status_code == 200 else []
+              existing_ids = set()
+              for c in existing:
+                  body = c.get("body") or ""
+                  if "block_id=" in body:
+                      for part in body.split():
+                          if part.startswith("block_id="):
+                              existing_ids.add(part.split("=", 1)[1])
+
+              posted = 0
+              for b in blocks:
+                  bid = b["block_id"]
+                  if bid in existing_ids:
+                      continue
+                  body = (
+                      f"[AI-BLOCK] #ai-block-reviewed "
+                      f"block_id={bid} "
+                      f"function={b['function_name']} "
+                      f"lines={b['start_line']}-{b['end_line']} "
+                      f"source={b['source_tool']} "
+                      f"file={b['file_path']}"
+                  )
+                  resp = client.post(api, headers=headers, json={"body": body})
+                  if resp.status_code in (200, 201):
+                      posted += 1
+                      print(f"Posted comment for {bid}")
+                  else:
+                      print(f"Failed {bid}: {resp.status_code} {resp.text[:200]}")
+
+          print(f"Done — posted {posted} new AI block comment(s)")
+          PYEOF
